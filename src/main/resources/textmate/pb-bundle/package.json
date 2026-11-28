@@ -1,0 +1,43 @@
+{
+  "name": "pb-textmate-bundle",
+  "version": "0.1.0",
+  "contributes": {
+    "languages": [
+      {
+        "id": "proto",
+        "aliases": ["Protocol Buffers", "proto"],
+        "extensions": [".proto"],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "pb-yaml",
+        "aliases": ["pb Manifest", "pb-yaml"],
+        "filenames": ["pb.yaml", "pb.work", "pb.lock"],
+        "configuration": "./yaml-language-configuration.json"
+      },
+      {
+        "id": "pb-rules-yaml",
+        "aliases": ["pb Ruleset (YAML + CEL)", "pb-rules-yaml"],
+        "filenamePatterns": ["?*.rules.yaml", "?*.test.yaml"],
+        "configuration": "./yaml-language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "proto",
+        "scopeName": "source.proto",
+        "path": "./syntaxes/proto.tmLanguage.json"
+      },
+      {
+        "language": "pb-yaml",
+        "scopeName": "source.pb.yaml",
+        "path": "./syntaxes/pb-yaml.tmLanguage.json"
+      },
+      {
+        "language": "pb-rules-yaml",
+        "scopeName": "source.pb.rules.yaml",
+        "path": "./syntaxes/pb-rules-yaml.tmLanguage.json"
+      }
+    ]
+  }
+}

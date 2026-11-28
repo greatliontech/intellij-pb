@@ -1,0 +1,66 @@
+<idea-plugin>
+    <id>com.greatliontech.pb</id>
+    <name>pb — Protocol Buffers</name>
+    <vendor url="https://github.com/greatliontech">Great Lion Tech</vendor>
+
+    <description><![CDATA[
+    Protocol Buffers (<code>proto2</code>, <code>proto3</code>, Protobuf Editions), <code>pb.yaml</code> / <code>pb.work</code> / <code>pb.lock</code>, and CEL rule authoring (<code>*.rules.yaml</code>, <code>*.test.yaml</code>) powered by <code>pb lsp</code>.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lsp</depends>
+    <depends>org.jetbrains.plugins.textmate</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <platform.lsp.integrationProvider
+            implementation="com.greatliontech.pb.lsp.PbLspIntegrationProvider"/>
+        <textmate.bundleProvider
+            implementation="com.greatliontech.pb.textmate.PbTextMateBundleProvider"/>
+        <writingAccessProvider
+            implementation="com.greatliontech.pb.vfs.PbReadOnlyWritingAccessProvider"/>
+        <projectConfigurable
+            parentId="tools"
+            instance="com.greatliontech.pb.settings.PbConfigurable"
+            id="com.greatliontech.pb.settings.PbConfigurable"
+            displayName="pb"/>
+        <notificationGroup
+            id="pb Notifications"
+            displayType="BALLOON"/>
+    </extensions>
+
+    <actions>
+        <group id="com.greatliontech.pb.ActionsGroup" text="pb" popup="true">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <action id="com.greatliontech.pb.CheckAction"
+                    class="com.greatliontech.pb.actions.PbCheckAction"
+                    text="Check (Lint &amp; Breaking)"
+                    description="Run pb check in the governing project root"/>
+            <action id="com.greatliontech.pb.BreakingAction"
+                    class="com.greatliontech.pb.actions.PbBreakingAction"
+                    text="Breaking Diff Against Baseline..."
+                    description="Run pb breaking against a baseline ref, directory, or archive"/>
+            <action id="com.greatliontech.pb.GenerateAction"
+                    class="com.greatliontech.pb.actions.PbGenerateAction"
+                    text="Generate"
+                    description="Run pb generate in the governing project root"/>
+            <separator/>
+            <action id="com.greatliontech.pb.TidyAction"
+                    class="com.greatliontech.pb.actions.PbTidyAction"
+                    text="Tidy Dependencies"
+                    description="Run pb dep tidy in the governing project root"/>
+            <action id="com.greatliontech.pb.DownloadAction"
+                    class="com.greatliontech.pb.actions.PbDownloadAction"
+                    text="Download Dependencies"
+                    description="Run pb dep download in the governing project root"/>
+            <action id="com.greatliontech.pb.TestAction"
+                    class="com.greatliontech.pb.actions.PbTestAction"
+                    text="Run Rule Tests"
+                    description="Run pb test in the governing project root or current rule suite"/>
+            <separator/>
+            <action id="com.greatliontech.pb.RestartServerAction"
+                    class="com.greatliontech.pb.actions.PbRestartServerAction"
+                    text="Restart Language Server"
+                    description="Restart the pb lsp process"/>
+        </group>
+    </actions>
+</idea-plugin>
