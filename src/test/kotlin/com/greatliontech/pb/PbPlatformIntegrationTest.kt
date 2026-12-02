@@ -94,21 +94,26 @@ class PbPlatformIntegrationTest : BasePlatformTestCase() {
         assertFalse("Directories named *.proto must not trigger pb lsp", descriptor.isSupportedFile(dirVf))
 
         val protoPath = tempDir.resolve("order.proto")
+        val testYamlPath = tempDir.resolve("naming.test.yaml")
         val lockPath = tempDir.resolve("pb.lock")
         val cachedProto = tempDir.resolve("wkt/0123456789abcdef01234567/google/protobuf/empty.proto")
         Files.createDirectories(cachedProto.parent)
         Files.writeString(protoPath, "syntax = \"proto3\";\n")
+        Files.writeString(testYamlPath, "cases: []\n")
         Files.writeString(lockPath, "version: 1\n")
         Files.writeString(cachedProto, "syntax = \"proto3\";\n")
 
         val protoVf = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(protoPath)!!
+        val testYamlVf = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(testYamlPath)!!
         val lockVf = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(lockPath)!!
         val cachedVf = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(cachedProto)!!
         assertTrue(descriptor.isSupportedFile(protoVf))
+        assertTrue(descriptor.isSupportedFile(testYamlVf))
         assertTrue(descriptor.isSupportedFile(lockVf))
 
         val fmt = descriptor.lspCustomization.formattingCustomizer as LspFormattingSupport
         assertTrue(fmt.shouldFormatThisFileExclusivelyByServer(protoVf, true, true))
+        assertTrue("*.test.yaml must be formatted via pb lsp", fmt.shouldFormatThisFileExclusivelyByServer(testYamlVf, true, true))
         assertFalse("pb.lock must not be formatted", fmt.shouldFormatThisFileExclusivelyByServer(lockVf, true, true))
         assertFalse("Cached read-only files must not be formatted", fmt.shouldFormatThisFileExclusivelyByServer(cachedVf, true, true))
     }

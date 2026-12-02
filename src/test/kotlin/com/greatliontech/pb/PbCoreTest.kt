@@ -44,8 +44,9 @@ class PbCoreTest {
         assertTrue(PbCore.isFormattableFileName("pb.yaml"))
         assertTrue(PbCore.isFormattableFileName("pb.work"))
         assertTrue(PbCore.isFormattableFileName("naming.rules.yaml"))
+        assertTrue(PbCore.isFormattableFileName("naming.test.yaml"))
         assertFalse(PbCore.isFormattableFileName("pb.lock"))
-        assertFalse(PbCore.isFormattableFileName("naming.test.yaml"))
+        assertFalse(PbCore.isFormattableFileName(".test.yaml"))
         assertFalse(PbCore.isFormattableFileName(".proto"))
 
         assertTrue(PbCore.isRuleSuiteFileName("naming.rules.yaml"))

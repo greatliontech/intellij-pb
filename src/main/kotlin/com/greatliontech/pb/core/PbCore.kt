@@ -49,14 +49,15 @@ object PbCore {
 
     /**
      * Reports whether [fileName] is canonically formatted by `pb lsp` (`pb fmt`: `.proto`,
-     * `pb.yaml`, `pb.work`, and `*.rules.yaml`, excluding `pb.lock` and `*.test.yaml`).
+     * `pb.yaml`, `pb.work`, `*.rules.yaml`, and `*.test.yaml`, excluding `pb.lock`).
      */
     fun isFormattableFileName(fileName: String): Boolean {
         val base = baseFileName(fileName)
         return hasNonEmptyStem(base, ".proto") ||
             base == "pb.yaml" ||
             base == "pb.work" ||
-            hasNonEmptyStem(base, ".rules.yaml")
+            hasNonEmptyStem(base, ".rules.yaml") ||
+            hasNonEmptyStem(base, ".test.yaml")
     }
 
     fun isRuleSuiteFileName(fileName: String): Boolean {

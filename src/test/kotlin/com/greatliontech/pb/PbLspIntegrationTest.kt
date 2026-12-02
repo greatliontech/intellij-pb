@@ -119,12 +119,25 @@ class PbLspIntegrationTest {
             """.trimIndent() + "\n",
         )
 
+        Files.writeString(
+            wsDir.resolve("acme/v1/money.proto"),
+            """
+            syntax = "proto3";
+            package acme.v1;
+
+            message Money {
+              string currency_code = 1;
+            }
+            """.trimIndent() + "\n",
+        )
+
         val protoText = """
             syntax = "proto3";
             package acme.v1;
             import "google/protobuf/timestamp.proto";
             message Order {
               google.protobuf.Timestamp created_at = 1;
+              Order parent = 2;
             }
         """.trimIndent() + "\n"
         val protoFile = wsDir.resolve("acme/v1/order.proto")
@@ -184,12 +197,19 @@ class PbLspIntegrationTest {
                 ),
             )
             val initResp = awaitResponse(proc.inputStream, proc.outputStream, 1)
-            val execCmds = initResp.getAsJsonObject("result")
-                .getAsJsonObject("capabilities")
+            val caps = initResp.getAsJsonObject("result").getAsJsonObject("capabilities")
+            val execCmds = caps
                 .getAsJsonObject("executeCommandProvider")
                 .getAsJsonArray("commands")
                 .map { it.asString }
-            assertEquals(listOf("pb.test", "pb.test.rule"), execCmds)
+            assertEquals(listOf("pb.test", "pb.test.rule", "pb.dep.tidy", "pb.dep.download"), execCmds)
+            assertTrue(caps.get("documentHighlightProvider").asBoolean)
+            assertTrue(caps.get("selectionRangeProvider").asBoolean)
+            val triggers = caps.getAsJsonObject("completionProvider")
+                .getAsJsonArray("triggerCharacters")
+                .map { it.asString }
+            assertTrue(triggers.contains("["))
+            assertTrue(triggers.contains("{"))
 
             writeRpcMessage(proc.outputStream, mapOf("jsonrpc" to "2.0", "method" to "initialized", "params" to emptyMap<String, Any>()))
 
@@ -294,6 +314,208 @@ class PbLspIntegrationTest {
             val wktPath = Path.of(URI.create(defUri)).toString()
             assertTrue(PbCore.isCachedReadOnlyPath(wktPath))
 
+            // Verify documentHighlight and selectionRange on Order.
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to 3,
+                    "method" to "textDocument/documentHighlight",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to protoUri),
+                        "position" to mapOf("line" to 3, "character" to 10),
+                    ),
+                ),
+            )
+            val hlResp = awaitResponse(proc.inputStream, proc.outputStream, 3)
+            assertTrue(hlResp.getAsJsonArray("result").size() >= 2)
+
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to 4,
+                    "method" to "textDocument/selectionRange",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to protoUri),
+                        "positions" to listOf(mapOf("line" to 4, "character" to 18)),
+                    ),
+                ),
+            )
+            val selResp = awaitResponse(proc.inputStream, proc.outputStream, 4)
+            val selArr = selResp.getAsJsonArray("result")
+            assertEquals(1, selArr.size())
+            assertTrue(selArr[0].asJsonObject.has("parent"))
+
+            // Verify unimported symbol completion auto-import additionalTextEdits and missing-import QuickFix.
+            val autoImportDraft = """
+                syntax = "proto3";
+                package acme.v1;
+                import "google/protobuf/timestamp.proto";
+                message Order {
+                  google.protobuf.Timestamp created_at = 1;
+                  Mon
+                }
+            """.trimIndent() + "\n"
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "method" to "textDocument/didChange",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to protoUri, "version" to 2),
+                        "contentChanges" to listOf(mapOf("text" to autoImportDraft)),
+                    ),
+                ),
+            )
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to 5,
+                    "method" to "textDocument/completion",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to protoUri),
+                        "position" to mapOf("line" to 5, "character" to 5),
+                    ),
+                ),
+            )
+            val compResp = awaitResponse(proc.inputStream, proc.outputStream, 5).get("result")
+            val compItems = if (compResp.isJsonArray) {
+                compResp.asJsonArray
+            } else {
+                compResp.asJsonObject.getAsJsonArray("items")
+            }
+            val moneyItem = compItems.map { it.asJsonObject }.firstOrNull { it.get("label").asString == "Money" }
+            assertTrue("completion must offer unimported sibling message Money", moneyItem != null)
+            val addEdits = moneyItem!!.getAsJsonArray("additionalTextEdits")
+            assertTrue(
+                "Money completion must carry auto-import additionalTextEdits",
+                addEdits != null && addEdits.any { it.asJsonObject.get("newText").asString.contains("import \"acme/v1/money.proto\";") },
+            )
+
+            val missingImportProto = """
+                syntax = "proto3";
+                package acme.v1;
+                import "google/protobuf/timestamp.proto";
+                message Order {
+                  google.protobuf.Timestamp created_at = 1;
+                  Money total = 2;
+                }
+            """.trimIndent() + "\n"
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "method" to "textDocument/didChange",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to protoUri, "version" to 3),
+                        "contentChanges" to listOf(mapOf("text" to missingImportProto)),
+                    ),
+                ),
+            )
+            var moneyDiag = JsonObject()
+            while (true) {
+                val msg = readRpcMessage(proc.inputStream)
+                if (msg.has("id") && msg.has("method")) {
+                    writeRpcMessage(proc.outputStream, mapOf("jsonrpc" to "2.0", "id" to msg.get("id").asInt, "result" to null))
+                    continue
+                }
+                if (msg.has("method") && msg.get("method").asString == "textDocument/publishDiagnostics") {
+                    val p = msg.getAsJsonObject("params")
+                    if (p.get("uri").asString == protoUri && p.get("version")?.asInt == 3) {
+                        val found = p.getAsJsonArray("diagnostics")
+                            .map { it.asJsonObject }
+                            .firstOrNull { it.get("message").asString.contains("Money") }
+                        if (found != null) {
+                            moneyDiag = found
+                            break
+                        }
+                    }
+                }
+            }
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to 6,
+                    "method" to "textDocument/codeAction",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to protoUri),
+                        "range" to moneyDiag.getAsJsonObject("range"),
+                        "context" to mapOf("diagnostics" to listOf(moneyDiag)),
+                    ),
+                ),
+            )
+            val actionResp = awaitResponse(proc.inputStream, proc.outputStream, 6).getAsJsonArray("result")
+            assertTrue(
+                "missing-import diagnostic must offer Import QuickFix",
+                actionResp.any { it.asJsonObject.get("title").asString == "Import \"acme/v1/money.proto\"" },
+            )
+
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "method" to "textDocument/didChange",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to protoUri, "version" to 4),
+                        "contentChanges" to listOf(mapOf("text" to protoText)),
+                    ),
+                ),
+            )
+            while (true) {
+                val msg = readRpcMessage(proc.inputStream)
+                if (msg.has("id") && msg.has("method")) {
+                    writeRpcMessage(proc.outputStream, mapOf("jsonrpc" to "2.0", "id" to msg.get("id").asInt, "result" to null))
+                    continue
+                }
+                if (msg.has("method") && msg.get("method").asString == "textDocument/publishDiagnostics") {
+                    val p = msg.getAsJsonObject("params")
+                    if (
+                        p.get("uri").asString == protoUri &&
+                        p.get("version")?.asInt == 4 &&
+                        p.getAsJsonArray("diagnostics").size() == 0
+                    ) {
+                        break
+                    }
+                }
+            }
+
+            // Verify canonical *.test.yaml formatting over pb lsp.
+            val testYamlFile = wsDir.resolve("rules/style.test.yaml")
+            val testYamlUri = toLspFileUri(testYamlFile)
+            val unformattedTestYaml = "cases:    \n\n" + Files.readString(testYamlFile).substringAfter("cases:\n")
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "method" to "textDocument/didOpen",
+                    "params" to mapOf(
+                        "textDocument" to mapOf(
+                            "uri" to testYamlUri,
+                            "languageId" to "yaml",
+                            "version" to 1,
+                            "text" to unformattedTestYaml,
+                        ),
+                    ),
+                ),
+            )
+            writeRpcMessage(
+                proc.outputStream,
+                mapOf(
+                    "jsonrpc" to "2.0",
+                    "id" to 7,
+                    "method" to "textDocument/formatting",
+                    "params" to mapOf(
+                        "textDocument" to mapOf("uri" to testYamlUri),
+                        "options" to mapOf("tabSize" to 2, "insertSpaces" to true),
+                    ),
+                ),
+            )
+            val fmtResp = awaitResponse(proc.inputStream, proc.outputStream, 7).getAsJsonArray("result")
+            assertTrue("pb lsp must format *.test.yaml", fmtResp.size() > 0)
+
             val rulesUri = toLspFileUri(rulesFile)
             writeRpcMessage(
                 proc.outputStream,
@@ -314,7 +536,7 @@ class PbLspIntegrationTest {
                 proc.outputStream,
                 mapOf(
                     "jsonrpc" to "2.0",
-                    "id" to 3,
+                    "id" to 8,
                     "method" to "workspace/executeCommand",
                     "params" to mapOf(
                         "command" to "pb.test",
@@ -322,13 +544,13 @@ class PbLspIntegrationTest {
                     ),
                 ),
             )
-            val execResp = awaitResponse(proc.inputStream, proc.outputStream, 3)
+            val execResp = awaitResponse(proc.inputStream, proc.outputStream, 8)
             val norm = PbCore.normalizeTestCommandResult(execResp.get("result"))
             assertEquals(1, norm.passed)
             assertEquals(0, norm.failed)
 
-            writeRpcMessage(proc.outputStream, mapOf("jsonrpc" to "2.0", "id" to 4, "method" to "shutdown", "params" to null))
-            awaitResponse(proc.inputStream, proc.outputStream, 4)
+            writeRpcMessage(proc.outputStream, mapOf("jsonrpc" to "2.0", "id" to 9, "method" to "shutdown", "params" to null))
+            awaitResponse(proc.inputStream, proc.outputStream, 9)
             writeRpcMessage(proc.outputStream, mapOf("jsonrpc" to "2.0", "method" to "exit", "params" to null))
             assertEquals(0, proc.waitFor())
         } finally {
