@@ -1,0 +1,155 @@
+# Publishes a tagged release with semrel-action after CI passes on main,
+# packages the installable JetBrains plugin ZIP with SHA-256 checksums, and
+# optionally publishes to JetBrains Marketplace when JETBRAINS_TOKEN is set.
+# Re-running this workflow recovers missing GitHub Release assets (and runs
+# Marketplace publish during that asset recovery). Because JetBrains Marketplace
+# rejects duplicate version uploads without a skip-duplicate mode, a publish
+# failure occurring after both GitHub Release assets are already uploaded must
+# be retried manually with the released intellij-pb-<version>.zip (or via a new
+# patch release).
+name: Create Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Verify passed commit is still main tip
+        id: tip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha')
+          if [ "$tip" != "$HEAD_SHA" ]; then
+            echo "main moved to $tip since $HEAD_SHA passed"
+            exit 0
+          fi
+          echo "at-tip=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        if: steps.tip.outputs.at-tip == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Run semrel
+        if: steps.tip.outputs.at-tip == 'true'
+        id: semrel
+        uses: greatliontech/semrel-action@v0
+        with:
+          release: true
+          target: ${{ github.event.workflow_run.head_sha }}
+          release-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check whether release assets must be built and uploaded
+        if: steps.tip.outputs.at-tip == 'true'
+        id: assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASED: ${{ steps.semrel.outputs.released }}
+          NEXT_VER: ${{ steps.semrel.outputs.next-version }}
+          CUR_VER: ${{ steps.semrel.outputs.current-version }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$RELEASED" = "true" ]; then
+            echo "tag=$NEXT_VER" >> "$GITHUB_OUTPUT"
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$CUR_VER" ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag_sha=$(git rev-list -n 1 "refs/tags/${CUR_VER}" 2>/dev/null || true)
+          if [ "$tag_sha" != "$HEAD_SHA" ]; then
+            echo "latest tag ${CUR_VER} points to ${tag_sha:-unknown}, not ${HEAD_SHA}; nothing to upload"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ver="${CUR_VER#v}"
+          existing=$(gh release view "$CUR_VER" --repo "$REPO" --json assets --jq '.assets[].name')
+          missing=false
+          for want in "intellij-pb-${ver}.zip" "checksums.txt"; do
+            if ! printf '%s\n' "$existing" | grep -qxF "$want"; then
+              echo "missing release asset on ${CUR_VER}: ${want}"
+              missing=true
+            fi
+          done
+          echo "tag=$CUR_VER" >> "$GITHUB_OUTPUT"
+          echo "needed=$missing" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        if: steps.assets.outputs.needed == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build plugin archive
+        if: steps.assets.outputs.needed == 'true'
+        env:
+          TAG: ${{ steps.assets.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          ./gradlew buildPlugin "-PpluginVersion=${ver}" --no-daemon
+          zip_path="build/distributions/intellij-pb-${ver}.zip"
+          if [ ! -f "$zip_path" ]; then
+            echo "expected plugin archive not found: ${zip_path}"
+            ls -la build/distributions
+            exit 1
+          fi
+          mkdir -p release
+          cp "$zip_path" "release/intellij-pb-${ver}.zip"
+          (cd release && export LC_ALL=C && sha256sum "intellij-pb-${ver}.zip" > checksums.txt)
+          ls -l release
+
+      - name: Upload release assets
+        if: steps.assets.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.assets.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ver="${TAG#v}"
+          gh release upload "$TAG" --repo "$REPO" "release/intellij-pb-${ver}.zip" --clobber
+          gh release upload "$TAG" --repo "$REPO" release/checksums.txt --clobber
+
+      - name: Publish to JetBrains Marketplace (when JETBRAINS_TOKEN is set)
+        if: steps.assets.outputs.needed == 'true'
+        env:
+          TAG: ${{ steps.assets.outputs.tag }}
+          JETBRAINS_TOKEN: ${{ secrets.JETBRAINS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$JETBRAINS_TOKEN" ]; then
+            echo "JETBRAINS_TOKEN secret is not set; skipping JetBrains Marketplace publish"
+            exit 0
+          fi
+          ver="${TAG#v}"
+          ./gradlew publishPlugin "-PpluginVersion=${ver}" --no-daemon
