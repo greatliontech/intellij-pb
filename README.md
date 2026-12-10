@@ -1,6 +1,6 @@
 # intellij-pb
 
-**pb — Protocol Buffers** (`com.greatliontech.pb`) for JetBrains IDEs (`2026.2+` — IntelliJ IDEA, GoLand, PyCharm, CLion, WebStorm, RustRover, Android Studio), powered natively by `pb lsp`.
+**pb — Protocol Buffers** (`com.greatliontech.pb`) for JetBrains IDEs (`2026.2+`: IntelliJ IDEA, GoLand, PyCharm, CLion, WebStorm, RustRover, Android Studio), powered natively by `pb lsp`.
 
 ## Features
 
@@ -12,7 +12,7 @@
 ## Requirements
 
 - Any `2026.2+` JetBrains IDE (`sinceBuild = 262`) with native LSP support
-- `pb` installed on `PATH` (or configured under **Settings | Tools | pb**) — see [`greatliontech/pb`](https://github.com/greatliontech/pb)
+- `pb` installed on `PATH` (or configured under **Settings | Tools | pb**). See [`greatliontech/pb`](https://github.com/greatliontech/pb).
 
 ## Installation
 
@@ -43,19 +43,19 @@ Changing the executable path, include directories, or `--config` path restarts `
 
 Available under **Tools | pb**:
 
-- **Check (Lint & Breaking)** — run `pb check` in the governing project root
-- **Breaking Diff Against Baseline...** — prompt for `--against` and run `pb breaking`
-- **Generate** — run `pb generate` in the governing project root
-- **Tidy Dependencies** — run `pb dep tidy` in the governing project root
-- **Download Dependencies** — run `pb dep download` in the governing project root
-- **Run Rule Tests** — run `pb test` in the governing project root or current rule suite
-- **Restart Language Server** — restart the `pb lsp` process
+- **Check (Lint & Breaking)**: run `pb check` in the governing project root
+- **Breaking Diff Against Baseline...**: prompt for `--against` and run `pb breaking`
+- **Generate**: run `pb generate` in the governing project root
+- **Tidy Dependencies**: run `pb dep tidy` in the governing project root
+- **Download Dependencies**: run `pb dep download` in the governing project root
+- **Run Rule Tests**: run `pb test` in the governing project root or current rule suite
+- **Restart Language Server**: restart the `pb lsp` process
 
 ## Troubleshooting
 
 - **`pb` executable not found:** Confirm `pb version` succeeds in a terminal, or set an explicit absolute path in **Settings | Tools | pb** (desktop IDE launchers on macOS/Linux often omit `~/.local/bin` or `~/go/bin` from `PATH`).
 - **Inspecting LSP logs:** Check the JetBrains status-bar LSP widget or open **Help | Show Log in Files** (`idea.log`) and **pb Notifications** balloon messages.
-- **Unsaved buffers during `pb dep tidy` / `pb dep download`:** `intellij-pb` prompts to save modified `pb.yaml`/`pb.work` manifests, refuses dirty `pb.lock` edits, and automatically saves dirty scoped `.proto` buffers; save any unsaved files outside the active project scope (such as external `replace` directories) manually first. Passive LSP diagnostics always inspect unsaved editor snapshots.
+- **Unsaved buffers during `pb dep tidy` / `pb dep download`:** `intellij-pb` prompts to save modified `pb.yaml`/`pb.work` manifests, refuses dirty `pb.lock` edits, and automatically saves dirty scoped `.proto` buffers. Save any unsaved files outside the active project scope (such as external `replace` directories) manually first. Passive LSP diagnostics always inspect unsaved editor snapshots.
 - **Manifest-free `.proto` folders:** List each root on its own line under **Include directories (`-I`)** in **Settings | Tools | pb**.
 
 ## Development & Verification
@@ -68,4 +68,4 @@ task check
 
 ## License
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE).
